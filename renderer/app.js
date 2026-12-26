@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '0.6.0';
+const APP_VERSION = '0.6.1';
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const { PVS } = window;
@@ -21,6 +21,13 @@ function loadStoreJson(text) {
   const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null; store.calib = {}; for (const [k, v] of Object.entries(j.calib || {})) { if (v && v.manual && FREQ_BYTE[k] && v.bytes.includes(FREQ_BYTE[k][1])) { const [cc2, by] = FREQ_BYTE[k]; store.calib[cc2] = { cc: cc2, name: 'Freq ' + 'ABCD'[cc2 - 115] + ' (demi-tons)', max: 24, manual: true, bytes: [by], pts: v.pts.map(p => ({ v: p.v === 99 ? 24 : p.v, d: { [by]: p.d[by] } })) }; }
     else if (v && v.manual && !FREQ_BYTE[k] && (v.choice || !CHOICE_CC.includes(+k)) && ![115, 116, 117, 118].includes(+k)) store.calib[k] = v; }
   for (const [n, p] of Object.entries(j.presets || {})) if (Array.isArray(p.b) && p.b.length === PVS.PRESET_LEN) store.presets[n] = { name: p.name, b: p.b.slice() };
+  // enveloppes : octets #14-17 = enveloppe de FILTRE (CC 85-88), #18-21 = enveloppe d'AMPLI (CC 81-84) ; les anciennes mesures avaient les deux enveloppes inversees -> reclassees par octet
+  const ENV_CC = { 14: 85, 15: 86, 16: 87, 17: 88, 18: 81, 19: 82, 20: 83, 21: 84 }, ENV_NAME = { 85: 'Filt A', 86: 'Filt D', 87: 'Filt S', 88: 'Filt R', 81: 'Amp A', 82: 'Amp D', 83: 'Amp S', 84: 'Amp R' }, moved = {};
+  for (const [k, c] of Object.entries(store.calib)) if (+k >= 81 && +k <= 88 && !c.choice && c.bytes.length === 1 && ENV_CC[c.bytes[0]]) { const n = ENV_CC[c.bytes[0]]; moved[n] = Object.assign({}, c, { cc: n, name: ENV_NAME[n] }); delete store.calib[k]; }
+  Object.assign(store.calib, moved);
+  // octet parasite (potard touche par megarde) : un octet deja attribue a un autre parametre est retire des mesures a plusieurs octets
+  const owned = new Set(); Object.values(store.calib).forEach(c => { if (!c.choice && c.bytes.length === 1) owned.add(c.bytes[0]); });
+  for (const c of Object.values(store.calib)) if (!c.choice && c.bytes.length > 1) { const keep = c.bytes.filter(i => !owned.has(i)); if (keep.length >= 1 && keep.length < c.bytes.length) { c.bytes = keep; c.pts.forEach(p => { p.d = Object.fromEntries(keep.map(i => [i, p.d[i]])); }); } }
   // mesure incoherente (valeurs a l'envers : l'octet baisse quand le potard monte) : ecartee, a refaire
   for (const [k, c] of Object.entries(store.calib)) if (!c.choice && c.pts.length >= 2 && c.bytes.length === 1 && c.pts[c.pts.length - 1].d[c.bytes[0]] < c.pts[0].d[c.bytes[0]]) delete store.calib[k];
   return count();
