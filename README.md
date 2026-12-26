@@ -15,8 +15,8 @@ Lecteur de presets et outil de diagnostic MIDI pour le **Behringer Pro VS Mini**
 
 Les données sont stockées dans `%APPDATA%/ProVS Mini Editor Lite/ProVSPresets.json`. Les presets Behringer ne sont pas inclus dans ce dépôt.
 
-## Calibration des CC (v0.2.0)
-Le panneau « Calibration des CC » envoie chacun des 35 CC de la table MIDI du Pro VS Mini (midi.guide) à plusieurs valeurs, relit le preset actif après chaque envoi et note les octets du preset (#) qui varient, avec leurs valeurs. Résultat enregistré dans `ProVSPresets.json` (clé `calib`). **Modifie le preset actif du synthé** (non sauvegardé ; le Program Change final le recharge) : utiliser un preset sans importance. « Sonder ce CC » ne teste qu'un seul CC.
+## Calibration manuelle des CC (v0.3.0)
+Vérifié sur le synthé : il applique les CC reçus, mais la demande « preset actif » ne renvoie que le preset **enregistré** (ni un CC ni un potard ne modifient cette lecture). Le panneau « Calibration manuelle » guide donc, paramètre par paramètre : régler le potard sur le synthé, **enregistrer** le preset (Write), cliquer « Lire » (minimum, maximum, milieu facultatif). L'éditeur compare les lectures, note l'octet (#) qui change et ses valeurs, et l'enregistre dans `ProVSPresets.json` (clé `calib`). Utiliser un preset sans importance.
 
 ## Développement
 `npm install && npm start` · `node tools/selftest.js [fichier.syx]` · `python3 tools/test_ui.py` (Playwright) · build Windows : `python3 build_win.py`.
