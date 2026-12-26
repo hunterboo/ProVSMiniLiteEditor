@@ -24,9 +24,10 @@
   // Decoupe un flux d'octets (fichier .syx) en messages F0..F7
   function split(bytes) { const out = []; let cur = []; for (const x of bytes) { if (x === 0xF0) cur = [x]; else if (cur.length) { cur.push(x); if (x === 0xF7) { out.push(cur); cur = []; } } } return out; }
   function serializeProg(p) { const d = [...p.b, 0]; return [...HEAD, 0x17, ...d, checksum(d), 0xF7]; }
+  function serializeBulk(list) { const d = []; for (let i = 0; i < COUNT; i++) d.push(...list[i].b); return [...HEAD, 0x12, ...d, checksum(d), 0xF7]; }
   const clone = p => ({ name: p.name, b: p.b.slice() });
   const same = (a, b) => a.b.length === b.b.length && a.b.every((x, i) => x === b.b[i]);
   const hex = x => x.toString(16).toUpperCase().padStart(2, '0');
-  root.PVS = { HEAD, REQUEST_CURRENT, PRESET_LEN, NAME_AT, NAME_LEN, COUNT, checksum, parse, split, serializeProg, clone, same, hex, nameOf };
+  root.PVS = { HEAD, REQUEST_CURRENT, PRESET_LEN, NAME_AT, NAME_LEN, COUNT, checksum, parse, split, serializeProg, serializeBulk, clone, same, hex, nameOf };
   if (typeof module !== 'undefined') module.exports = root.PVS;
 })(typeof window !== 'undefined' ? window : globalThis);

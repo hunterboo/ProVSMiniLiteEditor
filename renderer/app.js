@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.8.0';
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const { PVS } = window;
@@ -7,7 +7,8 @@ const { PVS } = window;
 // ---------------------------------------------------------------- donnees
 // store.presets[n] (n = 1..32 = Program Change n-1) = { name, b:[64 octets] }
 const CHOICE_CC = [9, 54, 55, 110];
-const store = { presets: {}, imported: null, calib: {} };
+const store = { presets: {}, imported: null, calib: {}, edited: {}, orig: {} };
+let view = 'edit';
 const FREQ_BYTE = { 111: [115, 4], 112: [116, 6], 113: [117, 8], 114: [118, 10] };
 let sel = 1, filter = '', midi = { inp: null, out: null }, pending = null, reading = false, lastRead = null, diffText = '';
 const chan = () => +$('#midiCh').value - 1;
@@ -15,10 +16,10 @@ const count = () => Object.keys(store.presets).length;
 
 function storeJson() {
   const presets = {}; for (const [n, p] of Object.entries(store.presets)) presets[n] = { name: p.name, b: p.b };
-  return JSON.stringify({ version: 1, device: 'Behringer Pro VS Mini', imported: store.imported, count: count(), calib: store.calib, presets }, null, 1);
+  return JSON.stringify({ version: 1, device: 'Behringer Pro VS Mini', imported: store.imported, count: count(), calib: store.calib, edited: Object.keys(store.edited), orig: store.orig, presets }, null, 1);
 }
 function loadStoreJson(text) {
-  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null; store.calib = {}; for (const [k, v] of Object.entries(j.calib || {})) { if (v && v.manual && FREQ_BYTE[k] && v.bytes.includes(FREQ_BYTE[k][1])) { const [cc2, by] = FREQ_BYTE[k]; store.calib[cc2] = { cc: cc2, name: 'Freq ' + 'ABCD'[cc2 - 115] + ' (demi-tons)', max: 24, manual: true, bytes: [by], pts: v.pts.map(p => ({ v: p.v === 99 ? 24 : p.v, d: { [by]: p.d[by] } })) }; }
+  const j = JSON.parse(text); store.presets = {}; store.edited = {}; store.orig = {}; (j.edited || []).forEach(k => { store.edited[k] = true; }); for (const [k, v] of Object.entries(j.orig || {})) if (Array.isArray(v.b)) store.orig[k] = { name: v.name, b: v.b.slice() }; store.imported = j.imported || null; store.calib = {}; for (const [k, v] of Object.entries(j.calib || {})) { if (v && v.manual && FREQ_BYTE[k] && v.bytes.includes(FREQ_BYTE[k][1])) { const [cc2, by] = FREQ_BYTE[k]; store.calib[cc2] = { cc: cc2, name: 'Freq ' + 'ABCD'[cc2 - 115] + ' (demi-tons)', max: 24, manual: true, bytes: [by], pts: v.pts.map(p => ({ v: p.v === 99 ? 24 : p.v, d: { [by]: p.d[by] } })) }; }
     else if (v && v.manual && !FREQ_BYTE[k] && (v.choice || !CHOICE_CC.includes(+k)) && ![115, 116, 117, 118].includes(+k)) store.calib[k] = v; }
   for (const [n, p] of Object.entries(j.presets || {})) if (Array.isArray(p.b) && p.b.length === PVS.PRESET_LEN) store.presets[n] = { name: p.name, b: p.b.slice() };
   // enveloppes : octets #14-17 = enveloppe de FILTRE (CC 85-88), #18-21 = enveloppe d'AMPLI (CC 81-84) ; les anciennes mesures avaient les deux enveloppes inversees -> reclassees par octet
@@ -41,7 +42,7 @@ async function persist() {
   $('#storeState').textContent = r.ok ? M.storeState(count(), r.path) : M.saveFail(r.error);
 }
 let saveTimer = null; const persistSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 600); };
-function setPresets(list, startAt) { list.forEach((p, i) => { store.presets[startAt + i] = PVS.clone(p); }); store.imported = new Date().toISOString(); persistSoon(); }
+function setPresets(list, startAt) { list.forEach((p, i) => { store.presets[startAt + i] = PVS.clone(p); delete store.edited[startAt + i]; delete store.orig[startAt + i]; }); store.imported = new Date().toISOString(); persistSoon(); }
 
 // ---------------------------------------------------------------- MIDI
 function sendBytes(b, label) {
@@ -211,17 +212,72 @@ async function importFile(file) {
   sel = 1; buildList(); render();
 }
 
+// ---------------------------------------------------------------- edition
+const LFO_W = ['Triangle', 'Square', 'Sawtooth', 'Ramp', 'S&H'];
+// conversion octet -> valeur de CC (memes formules que le device Max for Live)
+const CCV = { 99: x => Math.min(127, Math.round((x + 1) * 1.282828)), 24: x => Math.min(127, Math.round((x + 1) * 5.291667)), x127: x => Math.round(x * 127 / 99), raw: x => x, lfo: i => Math.floor(i * 25.4 + 12.7) };
+const it = (n, b, o) => Object.assign({ n, b, m: 127, s: 0, k: 'num', max: 99, conv: '99' }, o);
+const adsr = (b, cc) => ['Attack', 'Decay', 'Sustain', 'Release'].map((n, i) => it(n, b + i, { cc: cc + i }));
+const EDIT = [
+  ['gOsc', 'ABCD'.split('').flatMap((l, i) => [it('Wave ' + l, i, { k: 'wave', max: 127, cc: 24 + i, conv: 'raw' }), it('Coarse ' + l + ' (+ demi-tons)', 4 + 2 * i, { max: 24, cc: 115 + i, conv: '24' })])],
+  ['gFilter', [it('Cutoff', 12, { cc: 74, conv: 'x127' }), it('Reso', 13, { cc: 71, conv: 'x127' }), it('Env amount', 22, { cc: 47 })]],
+  ['gFenv', adsr(14, 85)], ['gAenv', adsr(18, 81)],
+  ['gLfo1', [it('Wave', 48, { k: 'enum', m: 7, max: 4, opts: LFO_W, cc: 54, conv: 'lfo' }), it('Rate', 49, { cc: 72 }), it('Amount', 50, { cc: 70 })]],
+  ['gLfo2', [it('Wave', 48, { k: 'enum', m: 112, s: 4, max: 4, opts: LFO_W, cc: 55, conv: 'lfo' }), it('Rate', 51, { cc: 73 }), it('Amount', 52, { cc: 28 })]],
+  ['gFx', [it('FX knob 1 (rate / time / speed / tone)', 53, { cc: 92 }), it('FX knob 2 (depth / level / drive)', 54, { cc: 91 })]]
+];
+const getVal = (p, d) => (p.b[d.b] & d.m) >> d.s;
+const setVal = (p, d, v) => { p.b[d.b] = (p.b[d.b] & ~d.m & 127) | ((v << d.s) & d.m); };
+const liveOn = () => { const c = $('#liveCC'); return !!(c && c.checked && midi.out); };
+const sendCC = (d, v) => { if (liveOn()) { const cc = CCV[d.conv](v); sendBytes([0xB0 | chan(), d.cc, cc], 'CC ' + d.cc + ' = ' + cc); } };
+function touch(p) { if (!store.edited[sel]) { store.orig[sel] = PVS.clone(p); store.edited[sel] = true; buildList(); const rv = $('#btnRevert'); if (rv) rv.disabled = false; } persistSoon(); }
+function download(bytes, fn) { const a = el('a'); a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' })); a.download = fn; document.body.appendChild(a); a.click(); a.remove(); }
+function renderEdit(panel, p, M) {
+  if (!p) { panel.appendChild(el('div', 'hint', M.empty)); return; }
+  const top = el('div', 'sec wide edit'); const nr = el('div', 'row2');
+  const nl = el('label', '', M.edName); const ni = el('input', 'nmedit'); ni.id = 'nameEdit'; ni.maxLength = 9; ni.value = p.name.trimEnd(); nl.appendChild(ni); nr.appendChild(nl);
+  ni.oninput = () => { const v = ni.value.replace(/[^\x20-\x7E]/g, '').slice(0, 9); touch(p); p.name = v.padEnd(9, ' '); for (let i = 0; i < 9; i++) p.b[PVS.NAME_AT + i] = p.name.charCodeAt(i); $('#pname').textContent = v; };
+  ni.onchange = () => buildList();
+  top.appendChild(nr);
+  const lc = el('label', 'chk'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'liveCC'; cb.checked = liveState; cb.onchange = () => { liveState = cb.checked; }; lc.appendChild(cb); lc.appendChild(el('span', '', M.edLive)); top.appendChild(lc);
+  top.appendChild(el('div', 'hint', M.edLiveHint));
+  const br = el('div', 'row2');
+  const bs = el('button', 'blue', M.edSendAll); bs.id = 'btnSendAll'; bs.disabled = !midi.out; bs.onclick = async () => { for (const [, items] of EDIT) for (const d of items) { const v = getVal(p, d), cc = CCV[d.conv](v); sendBytes([0xB0 | chan(), d.cc, cc], 'CC ' + d.cc + ' = ' + cc); await sleep(12); } };
+  const bv = el('button', 'ghost', M.edRevert); bv.id = 'btnRevert'; bv.disabled = !store.orig[sel]; bv.onclick = () => { store.presets[sel] = PVS.clone(store.orig[sel]); delete store.orig[sel]; delete store.edited[sel]; persistSoon(); buildList(); render(); };
+  const b1 = el('button', 'ghost', M.edExport1); b1.id = 'btnExport1'; b1.onclick = () => download(PVS.serializeProg(p), 'ProVS_' + sel + '_' + p.name.trim().replace(/[^\w-]+/g, '_') + '.syx');
+  const ba = el('button', 'ghost', M.edExportAll); ba.id = 'btnExportAll'; ba.disabled = count() < PVS.COUNT; ba.onclick = () => download(PVS.serializeBulk(Array.from({ length: PVS.COUNT }, (_, i) => store.presets[i + 1])), 'ProVS_32_presets.syx');
+  [bs, bv, b1, ba].forEach(b => br.appendChild(b)); top.appendChild(br); panel.appendChild(top);
+  for (const [g, items] of EDIT) {
+    const sec = el('div', 'sec'); sec.appendChild(el('h3', '', M[g]));
+    for (const d of items) {
+      const row = el('div', d.k === 'num' ? 'ctl' : 'ctl sw'); row.appendChild(el('div', 'n', d.n));
+      if (d.k === 'num') {
+        const r = el('input'); r.type = 'range'; r.min = 0; r.max = d.max; r.value = getVal(p, d); r.dataset.b = d.b; const v = el('div', 'v', String(r.value));
+        r.oninput = () => { const x = +r.value; touch(p); setVal(p, d, x); v.textContent = String(x); sendCC(d, x); };
+        row.appendChild(r); row.appendChild(v);
+      } else {
+        const sl = el('select'); (d.k === 'wave' ? window.WAVE_NAMES : d.opts).forEach((n, i) => sl.append(new Option(n, i))); sl.value = Math.min(getVal(p, d), d.max); sl.dataset.b = d.b;
+        sl.onchange = () => { const x = +sl.value; touch(p); setVal(p, d, x); sendCC(d, x); }; row.appendChild(sl);
+      }
+      sec.appendChild(row);
+    }
+    if (g === 'gFx') { const row = el('div', 'ctl sw'); row.appendChild(el('div', 'n', M.edFx)); row.appendChild(el('div', 'hint', (p.b[48] & 8) ? M.edFxNew : M.edFxOld)); sec.appendChild(row); }
+    panel.appendChild(sec);
+  }
+  panel.appendChild(el('div', 'hint wide', M.edNote));
+}
+let liveState = true;
+
 // ---------------------------------------------------------------- affichage
 function render() {
   const M = I18N.M(), panel = $('#panel'); panel.innerHTML = '';
   const p = store.presets[sel];
   $('#pname').textContent = p ? p.name.trimEnd() : ''; $('#pnum').textContent = p ? M.patchNo(sel) : '';
   $('#btnSendPC').disabled = !midi.out;
+  $('#tabEdit').classList.toggle('act', view === 'edit'); $('#tabDiag').classList.toggle('act', view === 'diag');
+  if (view === 'edit') { renderEdit(panel, p, M); $('#foot').textContent = 'ProVS Mini Editor Lite v' + APP_VERSION; return; }
   if (!p) panel.appendChild(el('div', 'hint', M.empty));
   else {
-    const w = el('div', 'sec'); w.appendChild(el('h3', '', M.waves));
-    'ABCD'.split('').forEach((l, i) => { const v = p.b[i], r = el('div', 'wave'); r.appendChild(el('div', 'n', M.wave + ' ' + l)); const bar = el('div', 'bar'); bar.appendChild(el('i')); bar.firstChild.style.width = (v / 127 * 100) + '%'; r.appendChild(bar); r.appendChild(el('div', 'v', String(v))); w.appendChild(r); });
-    panel.appendChild(w);
     const raw = el('div', 'sec wide'); raw.appendChild(el('h3', '', M.raw)); raw.appendChild(el('div', 'hint', M.rawHint));
     const g = el('div', 'hexgrid'); p.b.forEach((v, i) => { const s = el('span', i < 4 ? 'k' : (i >= PVS.NAME_AT ? 'nm' : ''), PVS.hex(v)); s.title = '#' + i; g.appendChild(s); });
     raw.appendChild(g); panel.appendChild(raw);
@@ -266,7 +322,7 @@ function buildList() {
   for (let n = 1; n <= PVS.COUNT; n++) {
     const p = store.presets[n]; if (!p) continue;
     if (f && !(p.name.toLowerCase().includes(f) || String(n) === f)) continue;
-    const li = el('li', n === sel ? 'sel' : ''); li.appendChild(el('b', '', String(n))); li.appendChild(el('span', '', p.name.trimEnd()));
+    const li = el('li', n === sel ? 'sel' : ''); li.appendChild(el('b', '', String(n))); li.appendChild(el('span', '', p.name.trimEnd())); if (store.edited[n]) { li.classList.add('mod'); li.appendChild(el('i', '', '\u25CF')); li.title = I18N.M().edited; }
     li.onclick = () => { sel = n; if ($('#follow').checked && midi.out) sendPC(n); render(); buildList(); };
     ul.appendChild(li);
   }
@@ -275,6 +331,7 @@ function wire() {
   $('#btnRead').onclick = readAll; $('#btnImport').onclick = () => $('#filePick').click();
   $('#filePick').onchange = e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; };
   $('#btnSendPC').onclick = () => sendPC(sel);
+  $('#tabEdit').onclick = () => { view = 'edit'; render(); }; $('#tabDiag').onclick = () => { view = 'diag'; render(); };
   $('#search').oninput = e => { filter = e.target.value; buildList(); };
   $('#midiIn').onchange = $('#midiOut').onchange = $('#midiCh').onchange = bindPorts;
   $('#langToggle').onclick = () => I18N.setLang(I18N.lang() === 'fr' ? 'en' : 'fr');

@@ -46,3 +46,8 @@ Le device de départ (`Pro_VS_Mini_Controller_1.0.amxd`) est conservé tel quel 
 - **FX Engine** : menu à 7 effets sur le CC 110 (firmware 3.0.0). **À vérifier à l'oreille.**
 
 Régénération : `node tools/build_device.js <Pro_VS_Mini_Controller_1.0.amxd> 1.1` ; test : `node tools/test_max_device.js ProVSPresets.json`.
+
+## Onglets de l'éditeur (v0.8.0)
+
+- **Édition** (affiché au démarrage) : nom, ondes A à D (128 noms), Coarse A à D, filtre, enveloppes, LFO 1 / 2, deux potards d'effet. Chaque changement est mémorisé dans `ProVSPresets.json` (le device Max for Live le relit) et peut être envoyé en direct au synthé par CC (case à cocher). « Envoyer tout le preset » envoie les 27 CC ; pour garder le son, enregistrer (Write) sur le synthé. « Annuler mes modifications » restaure la lecture d'origine. Export `.syx` d'un preset (75 octets) ou des 32 (2058 octets) : **la réception de ces fichiers par le synthé n'est pas vérifiée**.
+- **Calibration / diagnostic** : octets du preset, relecture du preset actif, paramètres à choix, calibration par lot et manuelle (tout ce qui servait à décoder les octets).

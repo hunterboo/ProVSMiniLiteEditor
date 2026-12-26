@@ -48,3 +48,7 @@ button.warnbtn{background:transparent;border:1px solid var(--warn);color:var(--w
 .hexgrid span.k{color:var(--txt)}.hexgrid span.nm{color:var(--ok)}.hexgrid span.chg{background:var(--warn);color:#1b1f27;font-weight:700;border-color:var(--warn)}
 .sec.wide{grid-column:1/-1}.diff{font:12px Consolas,monospace;color:var(--warn);white-space:pre-wrap}
 table.cal{border-collapse:collapse;margin-top:8px;font-size:12px}table.cal td{padding:2px 8px;border-bottom:1px solid #2a2a2a}table.cal .mono{font-family:Consolas,monospace}
+
+#tabs button.act{background:var(--acc)}.ctl .n b{color:var(--txt);font-weight:600}.sec.edit .row2{display:flex;gap:6px;flex-wrap:wrap}.nmedit{background:var(--bg3);color:var(--txt);border:1px solid var(--line);border-radius:5px;padding:5px;font:600 15px Consolas,monospace;width:130px;letter-spacing:.08em}
+#list li.mod i{color:var(--warn);font-style:normal;margin-left:auto}
+.hint.wide{grid-column:1/-1}
