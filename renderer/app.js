@@ -1,0 +1,175 @@
+'use strict';
+const APP_VERSION = '0.1.0';
+const $ = s => document.querySelector(s);
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const { PVS } = window;
+
+// ---------------------------------------------------------------- donnees
+// store.presets[n] (n = 1..32 = Program Change n-1) = { name, b:[64 octets] }
+const store = { presets: {}, imported: null };
+let sel = 1, filter = '', midi = { inp: null, out: null }, pending = null, reading = false, lastRead = null, diffText = '';
+const chan = () => +$('#midiCh').value - 1;
+const count = () => Object.keys(store.presets).length;
+
+function storeJson() {
+  const presets = {}; for (const [n, p] of Object.entries(store.presets)) presets[n] = { name: p.name, b: p.b };
+  return JSON.stringify({ version: 1, device: 'Behringer Pro VS Mini', imported: store.imported, count: count(), presets }, null, 1);
+}
+function loadStoreJson(text) {
+  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null;
+  for (const [n, p] of Object.entries(j.presets || {})) if (Array.isArray(p.b) && p.b.length === PVS.PRESET_LEN) store.presets[n] = { name: p.name, b: p.b.slice() };
+  return count();
+}
+async function persist() {
+  const M = I18N.M();
+  if (!window.api) { $('#storeState').textContent = M.browser; return; }
+  const r = await window.api.writeStore(storeJson());
+  $('#storeState').textContent = r.ok ? M.storeState(count(), r.path) : M.saveFail(r.error);
+}
+let saveTimer = null; const persistSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 600); };
+function setPresets(list, startAt) { list.forEach((p, i) => { store.presets[startAt + i] = PVS.clone(p); }); store.imported = new Date().toISOString(); persistSoon(); }
+
+// ---------------------------------------------------------------- MIDI
+function sendBytes(b, label) {
+  if (!midi.out) return false;
+  midi.out.send(b); if (label) $('#lastOut').textContent = I18N.M().lastOut(label); return true;
+}
+const sendPC = n => sendBytes([0xC0 | chan(), n - 1], 'Program Change ' + n);
+const sendRequest = () => sendBytes(PVS.REQUEST_CURRENT, 'SysEx ' + PVS.REQUEST_CURRENT.map(PVS.hex).join(' '));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const waitProg = ms => new Promise(res => { const t = setTimeout(() => { pending = null; res(null); }, ms); pending = m => { clearTimeout(t); pending = null; res(m); }; });
+
+function onMidi(ev) {
+  const d = ev.data, M = I18N.M();
+  if (d[0] === 0xF0) {
+    const m = PVS.parse(d); if (!m) return;
+    $('#lastIn').textContent = M.lastIn(M.sysexIn(m.kind, m.ok));
+    if (m.kind === 'prog') { if (pending) pending(m); }
+    else if (m.ok) { setPresets(m.presets, 1); buildList(); render(); $('#storeState').textContent = M.imported(32); }
+    return;
+  }
+  if ((d[0] & 0xF0) === 0xC0 && (d[0] & 0x0F) === chan()) {
+    const n = d[1] + 1; $('#lastIn').textContent = M.lastIn('Program Change ' + n);
+    if (n >= 1 && n <= PVS.COUNT && store.presets[n]) { sel = n; render(); buildList(); }
+  }
+}
+function bindPorts() {
+  const a = bindPorts.access; if (!a) return;
+  if (midi.inp) midi.inp.onmidimessage = null;
+  midi.inp = a.inputs.get($('#midiIn').value) || null; midi.out = a.outputs.get($('#midiOut').value) || null;
+  if (midi.inp) midi.inp.onmidimessage = onMidi;
+  try { localStorage.setItem('provs.in', $('#midiIn').value); localStorage.setItem('provs.out', $('#midiOut').value); localStorage.setItem('provs.ch', $('#midiCh').value); } catch (e) {}
+  render();
+}
+async function initMidi() {
+  const M = I18N.M(), st = $('#midiState');
+  if (!navigator.requestMIDIAccess) { st.textContent = M.midiNone; return; }
+  try {
+    const a = await navigator.requestMIDIAccess({ sysex: true }); bindPorts.access = a;
+    const fill = (selEl, ports, key) => {
+      selEl.textContent = ''; selEl.append(new Option('—', ''));
+      let saved = ''; try { saved = localStorage.getItem(key) || ''; } catch (e) {}
+      for (const p of ports.values()) selEl.append(new Option(p.name, p.id));
+      const hit = [...ports.values()].find(p => p.id === saved) || [...ports.values()].find(p => /pro.?vs/i.test(p.name));
+      if (hit) selEl.value = hit.id;
+    };
+    const refill = () => { fill($('#midiIn'), a.inputs, 'provs.in'); fill($('#midiOut'), a.outputs, 'provs.out'); st.textContent = M.midiOk(a.inputs.size, a.outputs.size); bindPorts(); };
+    a.onstatechange = refill; refill();
+  } catch (e) { st.textContent = M.midiDenied + e.message; }
+}
+
+// ---------------------------------------------------------------- lecture des 32 presets (Program Change + demande du preset actif)
+async function readAll() {
+  const M = I18N.M(), st = $('#storeState'), btn = $('#btnRead');
+  if (reading) { reading = false; return; }
+  if (!midi.out || !midi.inp) { st.textContent = M.readNoOut; return; }
+  reading = true; btn.textContent = M.btnReadStop; let bad = 0, ok = 0; const got = {};
+  for (let n = 1; n <= PVS.COUNT && reading; n++) {
+    st.textContent = M.reading(n, PVS.COUNT);
+    sendPC(n); await sleep(80);
+    let m = null;
+    for (let t = 0; t < 2 && !m; t++) { const w = waitProg(600); sendRequest(); const r = await w; if (r && r.ok) m = r; }
+    if (m) { got[n] = m.presets[0]; ok++; } else bad++;
+  }
+  const done = reading; reading = false; btn.textContent = M.btnRead;
+  for (const [n, p] of Object.entries(got)) store.presets[n] = PVS.clone(p);
+  if (ok) { store.imported = new Date().toISOString(); persistSoon(); }
+  st.textContent = done ? M.readDone(ok, bad) : M.readCancel;
+  if (!store.presets[sel]) sel = +Object.keys(store.presets)[0] || 1;
+  buildList(); render();
+}
+// Relit le preset actif et affiche les octets modifies depuis la lecture precedente (aide au decodage)
+async function readActive() {
+  const M = I18N.M(); if (!midi.out || !midi.inp) { diffText = M.readNoOut; render(); return; }
+  const w = waitProg(800); sendRequest(); const r = await w;
+  if (!r || !r.ok) { diffText = M.noReply; render(); return; }
+  const cur = r.presets[0].b;
+  if (lastRead) {
+    const ch = []; cur.forEach((v, i) => { if (v !== lastRead[i]) ch.push(`#${i}: ${PVS.hex(lastRead[i])} → ${PVS.hex(v)}  (${lastRead[i]} → ${v})`); });
+    diffText = ch.length ? M.diffTitle(ch.length) + '\n' + ch.join('\n') : M.diffNone;
+    lastChanged = new Set(cur.map((v, i) => v !== lastRead[i] ? i : -1).filter(i => i >= 0));
+  } else { diffText = M.diffNone; lastChanged = new Set(); }
+  lastRead = cur.slice(); lastBytes = cur.slice(); render();
+}
+let lastChanged = new Set(), lastBytes = null;
+
+// ---------------------------------------------------------------- fichier .syx
+async function importFile(file) {
+  const M = I18N.M(), bytes = new Uint8Array(await file.arrayBuffer()), msgs = PVS.split(bytes).map(PVS.parse).filter(Boolean);
+  if (!msgs.length) { $('#storeState').textContent = M.importNone; return; }
+  if (count() && !confirm(M.importConfirm)) return;
+  const bulk = msgs.find(m => m.kind === 'bulk');
+  if (bulk) setPresets(bulk.presets, 1); else { store.presets = {}; msgs.forEach((m, i) => setPresets(m.presets, i + 1)); }
+  $('#storeState').textContent = M.imported(count()) + (msgs.every(m => m.ok) ? '' : M.badSum);
+  sel = 1; buildList(); render();
+}
+
+// ---------------------------------------------------------------- affichage
+function render() {
+  const M = I18N.M(), panel = $('#panel'); panel.innerHTML = '';
+  const p = store.presets[sel];
+  $('#pname').textContent = p ? p.name.trimEnd() : ''; $('#pnum').textContent = p ? M.patchNo(sel) : '';
+  $('#btnSendPC').disabled = !midi.out;
+  if (!p) panel.appendChild(el('div', 'hint', M.empty));
+  else {
+    const w = el('div', 'sec'); w.appendChild(el('h3', '', M.waves));
+    'ABCD'.split('').forEach((l, i) => { const v = p.b[i], r = el('div', 'wave'); r.appendChild(el('div', 'n', M.wave + ' ' + l)); const bar = el('div', 'bar'); bar.appendChild(el('i')); bar.firstChild.style.width = (v / 127 * 100) + '%'; r.appendChild(bar); r.appendChild(el('div', 'v', String(v))); w.appendChild(r); });
+    panel.appendChild(w);
+    const raw = el('div', 'sec wide'); raw.appendChild(el('h3', '', M.raw)); raw.appendChild(el('div', 'hint', M.rawHint));
+    const g = el('div', 'hexgrid'); p.b.forEach((v, i) => { const s = el('span', i < 4 ? 'k' : (i >= PVS.NAME_AT ? 'nm' : ''), PVS.hex(v)); s.title = '#' + i; g.appendChild(s); });
+    raw.appendChild(g); panel.appendChild(raw);
+  }
+  const dg = el('div', 'sec wide'); dg.appendChild(el('h3', '', M.diag)); dg.appendChild(el('div', 'hint', M.diagHint));
+  const b = el('button', 'blue', M.btnActive); b.id = 'btnActive'; b.disabled = !midi.out || !midi.inp; b.onclick = readActive; dg.appendChild(b);
+  if (lastBytes) { const g = el('div', 'hexgrid'); lastBytes.forEach((v, i) => { const s = el('span', lastChanged.has(i) ? 'chg' : '', PVS.hex(v)); s.title = '#' + i; g.appendChild(s); }); dg.appendChild(g); }
+  if (diffText) dg.appendChild(el('div', 'diff', diffText)); panel.appendChild(dg);
+  $('#foot').textContent = 'ProVS Mini Editor Lite v' + APP_VERSION;
+}
+function buildList() {
+  const ul = $('#list'); ul.innerHTML = ''; const f = filter.toLowerCase();
+  for (let n = 1; n <= PVS.COUNT; n++) {
+    const p = store.presets[n]; if (!p) continue;
+    if (f && !(p.name.toLowerCase().includes(f) || String(n) === f)) continue;
+    const li = el('li', n === sel ? 'sel' : ''); li.appendChild(el('b', '', String(n))); li.appendChild(el('span', '', p.name.trimEnd()));
+    li.onclick = () => { sel = n; if ($('#follow').checked && midi.out) sendPC(n); render(); buildList(); };
+    ul.appendChild(li);
+  }
+}
+function wire() {
+  $('#btnRead').onclick = readAll; $('#btnImport').onclick = () => $('#filePick').click();
+  $('#filePick').onchange = e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; };
+  $('#btnSendPC').onclick = () => sendPC(sel);
+  $('#search').oninput = e => { filter = e.target.value; buildList(); };
+  $('#midiIn').onchange = $('#midiOut').onchange = $('#midiCh').onchange = bindPorts;
+  $('#langToggle').onclick = () => I18N.setLang(I18N.lang() === 'fr' ? 'en' : 'fr');
+  const ch = $('#midiCh'); for (let i = 1; i <= 16; i++) ch.append(new Option(String(i), String(i)));
+  try { ch.value = localStorage.getItem('provs.ch') || '1'; } catch (e) {}
+}
+async function init() {
+  I18N.onChange(() => { I18N.apply(); $('#langToggle').textContent = I18N.lang() === 'fr' ? 'EN' : 'FR'; if (!reading) $('#btnRead').textContent = I18N.M().btnRead; render(); });
+  wire(); I18N.apply(); $('#langToggle').textContent = I18N.lang() === 'fr' ? 'EN' : 'FR';
+  if (window.api) { const r = await window.api.readStore(); if (r.ok) { try { const n = loadStoreJson(r.text); $('#storeState').textContent = I18N.M().storeState(n, r.path); } catch (e) { $('#storeState').textContent = I18N.M().saveFail(e.message); } } }
+  const first = Object.keys(store.presets).map(Number).sort((a, b) => a - b)[0]; if (first) sel = first;
+  buildList(); render(); initMidi();
+}
+init();

@@ -1,0 +1,68 @@
+'use strict';
+/* ProVS Mini Editor Lite - textes d'interface FR/EN */
+(function (root) {
+  const KEY = 'provs.lang';
+  let lang = 'fr';
+  try { const s = localStorage.getItem(KEY); lang = (s === 'fr' || s === 'en') ? s : ((navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en'); } catch (e) {}
+  const T = {
+    fr: {
+      title: 'Pro VS Mini', sub: 'Editor Lite', langTitle: 'Switch to English',
+      midi: 'MIDI', midiIn: 'Entrée MIDI', midiOut: 'Sortie MIDI', channel: 'Canal', midiInit: "MIDI en cours d'initialisation…",
+      midiNone: 'Aucun port MIDI trouvé', midiDenied: 'Accès MIDI refusé : ', midiOk: (i, o) => `${i} entrée(s), ${o} sortie(s)`,
+      follow: 'Envoyer un Program Change au clic', followTitle: "Cliquer sur un preset dans la liste le charge sur le synthé (Program Change).",
+      patches: 'Presets',
+      btnRead: 'Lire les 32 presets du synthé', btnReadTitle: "Envoie un Program Change puis une demande de preset pour chacun des 32 presets (aucune écriture dans le synthé). Fermez SynthTribe et les autres logiciels MIDI avant.",
+      btnReadStop: 'Arrêter la lecture',
+      btnImport: 'Importer un fichier .syx…', btnImportTitle: "Lit un fichier SysEx : un preset (SynthTribe) ou les 32 presets (« Prog Bulk SysEx Send »).",
+      bulkHint: "Astuce : sur le synthé, menu « Prog Bulk SysEx Send » envoie les 32 presets d'un coup ; l'éditeur les reçoit directement.",
+      reading: (n, t) => `Lecture du preset ${n}/${t}…`, readDone: (n, bad) => `${n} preset(s) lus` + (bad ? ` — ${bad} sans réponse ou checksum faux` : ''),
+      readNoOut: 'Choisissez la sortie et l\'entrée MIDI du synthé.', readCancel: 'Lecture interrompue.',
+      imported: n => `${n} preset(s) importé(s)`, importNone: 'Aucun message SysEx Pro VS reconnu dans ce fichier.', badSum: ' (checksum faux)',
+      importConfirm: 'Les presets actuels de la liste seront remplacés. Continuer ?',
+      storeState: (n, p) => `${n} preset(s) mémorisés — ${p}`, browser: "Mode navigateur : rien n'est mémorisé.", saveFail: e => 'Enregistrement impossible : ' + e,
+      search: 'Rechercher…', empty: 'Aucun preset. Lisez les presets du synthé ou importez un fichier .syx.',
+      patchNo: n => `Preset ${n}`, nameLabel: 'Nom du preset',
+      waves: 'Formes d\'onde (octets 0-3, vérifiées)', wave: 'Onde', raw: 'Octets du preset (hexadécimal, 0-63)',
+      rawHint: "Octets 0-3 : formes d'onde ; 55-63 : nom ; les autres ne sont pas encore décodés.",
+      diag: 'Diagnostic : quel octet change ?', diagHint: "Tournez un potard sur le synthé (ou envoyez un CC), puis cliquez « Relire le preset actif » : les octets qui ont changé depuis la lecture précédente s'affichent. C'est ce qui permettra de décoder le preset.",
+      btnActive: 'Relire le preset actif', btnSendPC: 'Envoyer le Program Change', diffNone: 'Aucun octet modifié depuis la lecture précédente.',
+      diffTitle: n => `${n} octet(s) modifié(s) :`, noReply: 'Pas de réponse du synthé (fermez SynthTribe / autres logiciels MIDI).',
+      lastIn: x => 'Reçu : ' + x, lastOut: x => 'Envoyé : ' + x, sysexIn: (k, ok) => (k === 'bulk' ? '32 presets (Prog Bulk SysEx)' : 'preset (SysEx)') + (ok ? '' : ' — checksum faux')
+    },
+    en: {
+      title: 'Pro VS Mini', sub: 'Editor Lite', langTitle: 'Passer en français',
+      midi: 'MIDI', midiIn: 'MIDI input', midiOut: 'MIDI output', channel: 'Channel', midiInit: 'MIDI initialising…',
+      midiNone: 'No MIDI port found', midiDenied: 'MIDI access denied: ', midiOk: (i, o) => `${i} input(s), ${o} output(s)`,
+      follow: 'Send a Program Change on click', followTitle: 'Clicking a preset in the list loads it on the synth (Program Change).',
+      patches: 'Presets',
+      btnRead: 'Read the 32 presets from the synth', btnReadTitle: 'Sends a Program Change then a preset request for each of the 32 presets (nothing is written to the synth). Close SynthTribe and other MIDI software first.',
+      btnReadStop: 'Stop reading',
+      btnImport: 'Import a .syx file…', btnImportTitle: 'Reads a SysEx file: one preset (SynthTribe) or all 32 presets ("Prog Bulk SysEx Send").',
+      bulkHint: 'Tip: the synth menu "Prog Bulk SysEx Send" sends all 32 presets at once; the editor receives them directly.',
+      reading: (n, t) => `Reading preset ${n}/${t}…`, readDone: (n, bad) => `${n} preset(s) read` + (bad ? ` — ${bad} without reply or bad checksum` : ''),
+      readNoOut: "Choose the synth's MIDI output and input.", readCancel: 'Reading interrupted.',
+      imported: n => `${n} preset(s) imported`, importNone: 'No Pro VS SysEx message recognised in this file.', badSum: ' (bad checksum)',
+      importConfirm: 'The presets currently in the list will be replaced. Continue?',
+      storeState: (n, p) => `${n} preset(s) stored — ${p}`, browser: 'Browser mode: nothing is stored.', saveFail: e => 'Save failed: ' + e,
+      search: 'Search…', empty: 'No preset. Read the presets from the synth or import a .syx file.',
+      patchNo: n => `Preset ${n}`, nameLabel: 'Preset name',
+      waves: 'Waveforms (bytes 0-3, verified)', wave: 'Wave', raw: 'Preset bytes (hex, 0-63)',
+      rawHint: 'Bytes 0-3: waveforms; 55-63: name; the others are not decoded yet.',
+      diag: 'Diagnostic: which byte changes?', diagHint: 'Turn a knob on the synth (or send a CC), then click "Re-read active preset": the bytes that changed since the previous read are shown. This is how the preset will be decoded.',
+      btnActive: 'Re-read active preset', btnSendPC: 'Send the Program Change', diffNone: 'No byte changed since the previous read.',
+      diffTitle: n => `${n} byte(s) changed:`, noReply: 'No reply from the synth (close SynthTribe / other MIDI software).',
+      lastIn: x => 'Received: ' + x, lastOut: x => 'Sent: ' + x, sysexIn: (k, ok) => (k === 'bulk' ? '32 presets (Prog Bulk SysEx)' : 'preset (SysEx)') + (ok ? '' : ' — bad checksum')
+    }
+  };
+  const subs = [];
+  root.I18N = {
+    lang: () => lang, M: () => T[lang], onChange: f => subs.push(f),
+    setLang(l) { lang = l; try { localStorage.setItem(KEY, l); } catch (e) {} subs.forEach(f => f()); },
+    apply() {
+      const M = T[lang]; document.documentElement.lang = lang;
+      for (const e of document.querySelectorAll('[data-i18n]')) e.textContent = M[e.dataset.i18n];
+      for (const e of document.querySelectorAll('[data-i18n-title]')) e.title = M[e.dataset.i18nTitle];
+      for (const e of document.querySelectorAll('[data-i18n-ph]')) e.placeholder = M[e.dataset.i18nPh];
+    }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
