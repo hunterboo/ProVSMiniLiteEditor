@@ -1,11 +1,12 @@
 'use strict';
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.5.0';
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const { PVS } = window;
 
 // ---------------------------------------------------------------- donnees
 // store.presets[n] (n = 1..32 = Program Change n-1) = { name, b:[64 octets] }
+const CHOICE_CC = [9, 54, 55];
 const store = { presets: {}, imported: null, calib: {} };
 let sel = 1, filter = '', midi = { inp: null, out: null }, pending = null, reading = false, lastRead = null, diffText = '';
 const chan = () => +$('#midiCh').value - 1;
@@ -16,7 +17,7 @@ function storeJson() {
   return JSON.stringify({ version: 1, device: 'Behringer Pro VS Mini', imported: store.imported, count: count(), calib: store.calib, presets }, null, 1);
 }
 function loadStoreJson(text) {
-  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null; store.calib = {}; for (const [k, v] of Object.entries(j.calib || {})) if (v && v.manual) store.calib[k] = v;
+  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null; store.calib = {}; for (const [k, v] of Object.entries(j.calib || {})) if (v && v.manual && (v.choice || !CHOICE_CC.includes(+k)) && ![115, 116, 117, 118].includes(+k)) store.calib[k] = v;
   for (const [n, p] of Object.entries(j.presets || {})) if (Array.isArray(p.b) && p.b.length === PVS.PRESET_LEN) store.presets[n] = { name: p.name, b: p.b.slice() };
   return count();
 }
@@ -116,10 +117,10 @@ let lastChanged = new Set(), lastBytes = null;
 
 // ---------------------------------------------------------------- calibration manuelle (la lecture « preset actif » ne renvoie que le preset ENREGISTRE)
 // Table CC du Pro VS Mini (midi.guide) : [cc, nom, valeur max]. Ondes A-D (octets 0-3) deja connues : non incluses.
-const CC_LIST = [[1, 'Modulation', 127], [5, 'Portamento', 127], [9, 'FX engine', 127], [28, 'LFO2 amount', 99], [47, 'Filt env amt', 127], [54, 'LFO1 wave', 127], [55, 'LFO2 wave', 127], [56, 'LFO1 dest', 127],
+const CC_LIST = [[1, 'Modulation', 127], [5, 'Portamento', 127], [28, 'LFO2 amount', 99], [47, 'Filt env amt', 127], [56, 'LFO1 dest', 127],
   [70, 'LFO1 amount', 99], [71, 'Filt reso', 99], [72, 'LFO1 rate', 99], [73, 'LFO2 rate', 99], [74, 'Filt cutoff', 99],
   [81, 'Amp A', 99], [82, 'Amp D', 99], [83, 'Amp S', 99], [84, 'Amp R', 99], [85, 'Filt A', 99], [86, 'Filt D', 99], [87, 'Filt S', 99], [88, 'Filt R', 99],
-  [91, 'FX depth', 99], [92, 'FX rate', 99], [111, 'Fine A', 99], [112, 'Fine B', 99], [113, 'Fine C', 99], [114, 'Fine D', 99], [115, 'Coarse A', 99], [116, 'Coarse B', 99], [117, 'Coarse C', 99], [118, 'Coarse D', 99]];
+  [91, 'FX depth', 99], [92, 'FX rate', 99], [111, 'Freq A (demi-tons)', 99], [112, 'Freq B (demi-tons)', 99], [113, 'Freq C (demi-tons)', 99], [114, 'Freq D (demi-tons)', 99]];
 async function readBytes() { const w = waitProg(900); sendRequest(); const r = await w; return r && r.ok ? r.presets[0].b.slice() : null; }
 let wiz = { cc: 74, reads: {}, msg: '' };
 async function wizRead(kind) {
@@ -161,6 +162,31 @@ function lotSolve() {
 }
 window.__lot = () => ({ ps: lotCur().map(d => d[0]), A: VALS_A, B: VALS_B });
 
+
+// ---------------------------------------------------------------- parametres a choix (formes d'onde LFO, effet) : une lecture par option, masque de bits par octet
+const LFO_WAVES = ['Triangle', 'Square', 'Sawtooth', 'Ramp', 'S&H'];
+const CHOICES = [[54, 'LFO1 wave', LFO_WAVES], [55, 'LFO2 wave', LFO_WAVES], [9, 'FX engine', ['Chorus', 'Ensemble', 'Reverb', 'Flanger', 'Phaser', 'TapeEcho', 'Drive']]];
+let opt = { cc: 54, reads: {}, msg: '' };
+async function optRead(label) {
+  const M = I18N.M(); if (!midi.out || !midi.inp) { opt.msg = M.readNoOut; render(); return; }
+  const b = await readBytes(); if (!b) { opt.msg = M.noReply; render(); return; }
+  opt.reads[label] = b; opt.msg = ''; optSolve(); render();
+}
+// octets qui varient entre les options ; masque = bits qui varient ; valeur d'une option = octet & masque
+function optSolve() {
+  const c = CHOICES.find(x => x[0] === opt.cc), got = c[2].filter(l => opt.reads[l]); if (got.length < 2) return;
+  const ref = opt.reads[got[0]], bytes = [], masks = {};
+  for (let i = 0; i < PVS.NAME_AT; i++) { let m = 0; got.forEach(l => { m |= opt.reads[l][i] ^ ref[i]; }); if (m) { bytes.push(i); masks[i] = m; } }
+  store.calib[opt.cc] = { cc: opt.cc, name: c[1], manual: true, choice: true, bytes, masks, options: got.map(l => ({ label: l, vals: Object.fromEntries(bytes.map(i => [i, opt.reads[l][i] & masks[i]])) })) };
+  persistSoon();
+}
+const maskHex = m => '0x' + m.toString(16).toUpperCase().padStart(2, '0');
+function overlaps() {
+  const out = [], cs = Object.values(store.calib).filter(c => c.choice);
+  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) for (const b of cs[i].bytes) if (cs[j].bytes.includes(b) && (cs[i].masks[b] & cs[j].masks[b])) out.push(`${cs[i].name} / ${cs[j].name} #${b}`);
+  return out;
+}
+
 // ---------------------------------------------------------------- fichier .syx
 async function importFile(file) {
   const M = I18N.M(), bytes = new Uint8Array(await file.arrayBuffer()), msgs = PVS.split(bytes).map(PVS.parse).filter(Boolean);
@@ -191,6 +217,14 @@ function render() {
   const b = el('button', 'blue', M.btnActive); b.id = 'btnActive'; b.disabled = !midi.out || !midi.inp; b.onclick = readActive; dg.appendChild(b);
   if (lastBytes) { const g = el('div', 'hexgrid'); lastBytes.forEach((v, i) => { const s = el('span', lastChanged.has(i) ? 'chg' : '', PVS.hex(v)); s.title = '#' + i; g.appendChild(s); }); dg.appendChild(g); }
   if (diffText) dg.appendChild(el('div', 'diff', diffText)); panel.appendChild(dg);
+  const os = el('div', 'sec wide'); os.appendChild(el('h3', '', M.optTitle)); os.appendChild(el('div', 'hint', M.optHint));
+  const so = el('select'); CHOICES.forEach(c => so.append(new Option('CC ' + c[0] + ' - ' + c[1] + (store.calib[c[0]] && store.calib[c[0]].choice ? '  \u2713' : ''), c[0]))); so.value = opt.cc;
+  so.onchange = () => { opt = { cc: +so.value, reads: {}, msg: '' }; render(); }; os.appendChild(so);
+  CHOICES.find(c => c[0] === opt.cc)[2].forEach(l => { const b = el('button', 'blue', (opt.reads[l] ? '\u2713 ' : '') + M.optRead(l)); b.disabled = !(midi.out && midi.inp); b.onclick = () => optRead(l); os.appendChild(b); });
+  if (opt.msg) os.appendChild(el('div', 'hint', opt.msg));
+  const tc = el('table', 'cal'); Object.values(store.calib).filter(c => c.choice).forEach(c => { const tr = el('tr'); tr.appendChild(el('td', '', 'CC ' + c.cc)); tr.appendChild(el('td', '', c.name)); tr.appendChild(el('td', '', c.bytes.map(i => '#' + i + ' ' + maskHex(c.masks[i])).join(' '))); tr.appendChild(el('td', 'mono', c.options.map(o => o.label + '=' + c.bytes.map(i => o.vals[i]).join('/')).join('  '))); tc.appendChild(tr); });
+  os.appendChild(tc); const ov = overlaps(); if (ov.length) os.appendChild(el('div', 'hint', M.optOverlap(ov.join(' ; '))));
+  panel.appendChild(os);
   const lp = lotCur(), ls = el('div', 'sec wide'); ls.appendChild(el('h3', '', M.lotTitle)); ls.appendChild(el('div', 'hint', M.lotHint));
   if (!lp.length) ls.appendChild(el('div', 'hint', M.lotNone));
   else {

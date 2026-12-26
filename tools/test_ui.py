@@ -20,6 +20,10 @@ window.api={readStore:async()=>window.__store?{ok:true,text:window.__store,path:
 ok = True
 def chk(n, c):
     global ok; ok &= bool(c); print('OK  ' if c else 'FAIL', n)
+def pick(v):
+    for s in pg.query_selector_all('div.sec.wide select'):
+        if any(o.get_attribute('value') == v for o in s.query_selector_all('option')): s.select_option(v); return
+    raise Exception('select ' + v)
 with sync_playwright() as p:
     b = p.chromium.launch(); pg = b.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
@@ -39,7 +43,7 @@ with sync_playwright() as p:
     pg.evaluate('window.__tweak=33'); pg.click('#btnActive'); pg.wait_for_timeout(300)
     chk('diff : octet 10 modifie', '#10: 00 → 21' in pg.inner_text('.diff') and pg.eval_on_selector_all('.hexgrid span.chg', 'l=>l.length') == 1)
     # calibration manuelle : octet 10 simule (potard min -> max, preset enregistre)
-    pg.select_option('div.sec.wide select', '74'); pg.evaluate('window.__tweak=0'); pg.click('text=au minimum'); pg.wait_for_timeout(300)
+    pick('74'); pg.evaluate('window.__tweak=0'); pg.click('text=au minimum'); pg.wait_for_timeout(300)
     pg.evaluate('window.__tweak=50'); pg.click('text=au milieu'); pg.wait_for_timeout(300)
     pg.evaluate('window.__tweak=99'); pg.click('text=au maximum'); pg.wait_for_timeout(300)
     tx = pg.inner_text('table.cal >> nth=-1'); chk('calibration manuelle : octet #10, 0->0 50->50 99->99', '#10' in tx and '0\u21920' in tx and '50\u219250' in tx and '99\u219299' in tx); pg.wait_for_timeout(900)
@@ -51,6 +55,13 @@ with sync_playwright() as p:
     tx = pg.inner_text('#panel')
     chk('lot : octets #40..#47 attribues', all(('#' + str(40 + i)) in tx for i in range(8)))
     pg.wait_for_timeout(900); chk('lot persiste (batch)', '"batch": true' in pg.evaluate('window.__store'))
+    # parametres a choix : LFO2 wave simule sur l'octet 48 (bits 4-6), 5 options
+    pick('55')
+    for n, lab in enumerate(['Triangle', 'Square', 'Sawtooth', 'Ramp', 'S&H']):
+        pg.evaluate('n=>{window.__over={48:n*16}}', n); pg.click('text=Lire : ' + lab); pg.wait_for_timeout(250)
+    ptx = pg.inner_text('#panel'); chk('options : octet #48 masque 0x70', '#48 0x70' in ptx and 'Ramp=48' in ptx)
+    pg.wait_for_timeout(900); chk('options persistees (choice)', '"choice": true' in pg.evaluate('window.__store'))
+    pg.evaluate('window.__over={}')
     # reception d'un bulk 0x12
     pg.evaluate("""()=>{const d=[];for(let i=0;i<32;i++){const b=window.__body(i);b[55]=0x5A;d.push(...b)}
       window.__inp.onmidimessage({data:new Uint8Array([0xF0,0,0x20,0x32,0,1,0x33,0x12,...d,window.__cs(d),0xF7])})}""")
