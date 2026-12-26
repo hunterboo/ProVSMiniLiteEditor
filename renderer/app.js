@@ -1,22 +1,22 @@
 'use strict';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const { PVS } = window;
 
 // ---------------------------------------------------------------- donnees
 // store.presets[n] (n = 1..32 = Program Change n-1) = { name, b:[64 octets] }
-const store = { presets: {}, imported: null };
+const store = { presets: {}, imported: null, calib: {} };
 let sel = 1, filter = '', midi = { inp: null, out: null }, pending = null, reading = false, lastRead = null, diffText = '';
 const chan = () => +$('#midiCh').value - 1;
 const count = () => Object.keys(store.presets).length;
 
 function storeJson() {
   const presets = {}; for (const [n, p] of Object.entries(store.presets)) presets[n] = { name: p.name, b: p.b };
-  return JSON.stringify({ version: 1, device: 'Behringer Pro VS Mini', imported: store.imported, count: count(), presets }, null, 1);
+  return JSON.stringify({ version: 1, device: 'Behringer Pro VS Mini', imported: store.imported, count: count(), calib: store.calib, presets }, null, 1);
 }
 function loadStoreJson(text) {
-  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null;
+  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null; store.calib = j.calib || {};
   for (const [n, p] of Object.entries(j.presets || {})) if (Array.isArray(p.b) && p.b.length === PVS.PRESET_LEN) store.presets[n] = { name: p.name, b: p.b.slice() };
   return count();
 }
@@ -113,6 +113,36 @@ async function readActive() {
 }
 let lastChanged = new Set(), lastBytes = null;
 
+
+// ---------------------------------------------------------------- calibration des CC (quel octet du preset suit quel CC)
+// Table CC du Pro VS Mini (midi.guide) : [cc, nom, valeur max, valeurs de test]
+const T127 = [0, 32, 64, 96, 127], T99 = [0, 25, 50, 75, 99];
+const CC_LIST = [[1, 'Modulation', 127], [5, 'Portamento', 127], [9, 'FX engine', 127, [0, 42, 43, 84, 85, 127]], [24, 'Wave A', 127], [25, 'Wave B', 127], [26, 'Wave C', 127], [27, 'Wave D', 127],
+  [28, 'LFO2 amount', 99], [47, 'Filt env amt', 127], [54, 'LFO1 wave', 127, [0, 20, 43, 64, 85, 127]], [55, 'LFO2 wave', 127, [0, 20, 43, 64, 85, 127]], [56, 'LFO1 dest', 127, [0, 43, 85, 127]],
+  [70, 'LFO1 amount', 99], [71, 'Filt reso', 99], [72, 'LFO1 rate', 99], [73, 'LFO2 rate', 99], [74, 'Filt cutoff', 99],
+  [81, 'Amp A', 99], [82, 'Amp D', 99], [83, 'Amp S', 99], [84, 'Amp R', 99], [85, 'Filt A', 99], [86, 'Filt D', 99], [87, 'Filt S', 99], [88, 'Filt R', 99],
+  [91, 'FX depth', 99], [92, 'FX rate', 99], [111, 'Fine A', 99], [112, 'Fine B', 99], [113, 'Fine C', 99], [114, 'Fine D', 99], [115, 'Coarse A', 99], [116, 'Coarse B', 99], [117, 'Coarse C', 99], [118, 'Coarse D', 99]];
+const sendCC = (cc, v) => sendBytes([0xB0 | chan(), cc, v]);
+async function readBytes() { const w = waitProg(900); sendRequest(); const r = await w; return r && r.ok ? r.presets[0].b.slice() : null; }
+// envoie le CC a plusieurs valeurs, relit le preset actif a chaque fois, garde les octets qui ont varie : { cc, pts:[{v, d:{octet:valeur}}], bytes:[...] }
+async function probeCC(def) {
+  const [cc, name, max, vals] = def, tv = vals || (max === 99 ? T99 : T127), snaps = [];
+  for (const v of tv) { sendCC(cc, v); await sleep(180); const b = await readBytes(); if (!b) return { cc, name, error: true }; snaps.push({ v, b }); }
+  const idx = []; for (let i = 0; i < PVS.NAME_AT; i++) if (snaps.some(s => s.b[i] !== snaps[0].b[i])) idx.push(i);
+  return { cc, name, max, bytes: idx, pts: snaps.map(s => ({ v: s.v, d: Object.fromEntries(idx.map(i => [i, s.b[i]])) })) };
+}
+let calBusy = false, calStatus = '';
+async function runCal(list) {
+  const M = I18N.M(); if (calBusy) return; if (!midi.out || !midi.inp) { calStatus = M.readNoOut; render(); return; }
+  calBusy = true; sendPC(sel); await sleep(400);
+  for (let i = 0; i < list.length; i++) {
+    calStatus = M.calRun(i + 1, list.length, list[i][0], list[i][1]); render();
+    const r = await probeCC(list[i]); store.calib[list[i][0]] = r; persistSoon();
+    if (r.error) { calStatus = M.noReply; break; }
+  }
+  sendPC(sel); calBusy = false; if (!/^!/.test(calStatus) && !calStatus.startsWith(M.noReply)) calStatus = M.calDone; render();
+}
+
 // ---------------------------------------------------------------- fichier .syx
 async function importFile(file) {
   const M = I18N.M(), bytes = new Uint8Array(await file.arrayBuffer()), msgs = PVS.split(bytes).map(PVS.parse).filter(Boolean);
@@ -143,6 +173,13 @@ function render() {
   const b = el('button', 'blue', M.btnActive); b.id = 'btnActive'; b.disabled = !midi.out || !midi.inp; b.onclick = readActive; dg.appendChild(b);
   if (lastBytes) { const g = el('div', 'hexgrid'); lastBytes.forEach((v, i) => { const s = el('span', lastChanged.has(i) ? 'chg' : '', PVS.hex(v)); s.title = '#' + i; g.appendChild(s); }); dg.appendChild(g); }
   if (diffText) dg.appendChild(el('div', 'diff', diffText)); panel.appendChild(dg);
+  const cs = el('div', 'sec wide'); cs.appendChild(el('h3', '', M.calTitle)); cs.appendChild(el('div', 'hint', M.calHint));
+  const bc = el('button', 'blue', M.btnCal); bc.disabled = calBusy || !midi.out || !midi.inp; bc.onclick = () => runCal(CC_LIST); cs.appendChild(bc);
+  const sl = el('select'); CC_LIST.forEach(d => sl.append(new Option('CC ' + d[0] + ' - ' + d[1], d[0]))); cs.appendChild(sl);
+  const b1 = el('button', 'ghost', M.btnProbe); b1.disabled = bc.disabled; b1.onclick = () => runCal([CC_LIST.find(d => d[0] === +sl.value)]); cs.appendChild(b1);
+  if (calStatus) cs.appendChild(el('div', 'hint', calStatus));
+  const tb = el('table', 'cal'); CC_LIST.forEach(d => { const r = store.calib[d[0]]; if (!r) return; const tr = el('tr'); tr.appendChild(el('td', '', 'CC ' + d[0])); tr.appendChild(el('td', '', d[1])); tr.appendChild(el('td', '', r.error ? '—' : (r.bytes.length ? r.bytes.map(i => '#' + i).join(' ') : M.calNone))); tr.appendChild(el('td', 'mono', r.error ? '' : r.pts.map(p => p.v + '\u2192' + r.bytes.map(i => p.d[i]).join('/')).join('  '))); tb.appendChild(tr); });
+  cs.appendChild(tb); panel.appendChild(cs);
   $('#foot').textContent = 'ProVS Mini Editor Lite v' + APP_VERSION;
 }
 function buildList() {

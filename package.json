@@ -1,7 +1,7 @@
 {
   "name": "provs-mini-editor-lite",
   "productName": "ProVS Mini Editor Lite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lecteur de presets et contrôleur MIDI pour le Behringer Pro VS Mini (SysEx)",
   "main": "main.js",
   "license": "MIT",

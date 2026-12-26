@@ -5,12 +5,13 @@ root = pathlib.Path(__file__).resolve().parent.parent
 INIT = """
 const HEAD=[0xF0,0,0x20,0x32,0,1,0x33];
 const cs=d=>{let s=0;for(const x of d)s+=x;return (128-s%128)%128};
-window.__pc=0; window.__tweak=0; window.__out=[]; window.__store=null;
-const body=n=>{const b=new Array(64).fill(0);b[0]=n;b[1]=n+1;b[2]=n+2;b[3]=127-n;b[10]=window.__tweak;const nm=('PRESET '+n).padEnd(9).slice(0,9);for(let i=0;i<9;i++)b[55+i]=nm.charCodeAt(i);return b};
+window.__ccb={}; window.__pc=0; window.__tweak=0; window.__out=[]; window.__store=null;
+const body=n=>{const b=new Array(64).fill(0);b[0]=n;b[1]=n+1;b[2]=n+2;b[3]=127-n;b[10]=window.__tweak;const q=window.__ccb;if(q[71]!==undefined)b[20]=q[71];if(q[9]!==undefined)b[30]=q[9]>=85?2:(q[9]>=43?1:0);const nm=('PRESET '+n).padEnd(9).slice(0,9);for(let i=0;i<9;i++)b[55+i]=nm.charCodeAt(i);return b};
 window.__body=body; window.__cs=cs;
 const inp={id:'i',name:'Pro VS Mini',onmidimessage:null}; window.__inp=inp;
 const out={id:'o',name:'Pro VS Mini',send:d=>{d=Array.from(d);window.__out.push(d);
   if(d[0]===0xC0)window.__pc=Math.min(d[1],31);
+  else if(d[0]===0xB0)window.__ccb[d[1]]=d[2];
   else if(d[0]===0xF0&&d[7]===0&&d[8]===0){const dd=[...body(window.__pc),0];setTimeout(()=>inp.onmidimessage&&inp.onmidimessage({data:new Uint8Array([...HEAD,0x17,...dd,cs(dd),0xF7])}),5)}}};
 const acc={inputs:new Map([['i',inp]]),outputs:new Map([['o',out]]),onstatechange:null};
 navigator.requestMIDIAccess=async()=>acc;
@@ -37,6 +38,12 @@ with sync_playwright() as p:
     pg.click('#btnActive'); pg.wait_for_timeout(300)
     pg.evaluate('window.__tweak=33'); pg.click('#btnActive'); pg.wait_for_timeout(300)
     chk('diff : octet 10 modifie', '#10: 00 → 21' in pg.inner_text('.diff') and pg.eval_on_selector_all('.hexgrid span.chg', 'l=>l.length') == 1)
+    # calibration : CC71 (0-99, octet 20 simule) et CC9 (3 paliers, octet 30)
+    pg.select_option('div.sec.wide select', '71'); pg.click('text=Sonder ce CC'); pg.wait_for_timeout(2500)
+    chk('calibration CC71 : octet #20 detecte', '#20' in pg.inner_text('table.cal') and '99\u219299' in pg.inner_text('table.cal'))
+    pg.select_option('div.sec.wide select', '9'); pg.click('text=Sonder ce CC'); pg.wait_for_timeout(3000)
+    chk('calibration CC9 : octet #30 detecte', '#30' in pg.inner_text('table.cal'))
+    chk('calibration persistee (JSON)', '"calib"' in pg.evaluate('window.__store') and '"71"' in pg.evaluate('window.__store'))
     # reception d'un bulk 0x12
     pg.evaluate("""()=>{const d=[];for(let i=0;i<32;i++){const b=window.__body(i);b[55]=0x5A;d.push(...b)}
       window.__inp.onmidimessage({data:new Uint8Array([0xF0,0,0x20,0x32,0,1,0x33,0x12,...d,window.__cs(d),0xF7])})}""")

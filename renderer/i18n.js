@@ -25,6 +25,7 @@
       waves: 'Formes d\'onde (octets 0-3, vérifiées)', wave: 'Onde', raw: 'Octets du preset (hexadécimal, 0-63)',
       rawHint: "Octets 0-3 : formes d'onde ; 55-63 : nom ; les autres ne sont pas encore décodés.",
       diag: 'Diagnostic : quel octet change ?', diagHint: "Tournez un potard sur le synthé (ou envoyez un CC), puis cliquez « Relire le preset actif » : les octets qui ont changé depuis la lecture précédente s'affichent. C'est ce qui permettra de décoder le preset.",
+      calTitle: 'Calibration des CC', calHint: "Envoie chaque CC à plusieurs valeurs, relit le preset actif après chacune et note quels octets (#) varient. Modifie le preset actif du synthé (rien n'est sauvegardé : le Program Change final le recharge). Utilise un preset sans importance.", btnCal: 'Calibrer tous les CC', btnProbe: 'Sonder ce CC', calRun: (i, n, cc, nm) => `CC ${cc} (${nm}) — ${i}/${n}`, calDone: 'Calibration terminée.', calNone: 'aucun octet',
       btnActive: 'Relire le preset actif', btnSendPC: 'Envoyer le Program Change', diffNone: 'Aucun octet modifié depuis la lecture précédente.',
       diffTitle: n => `${n} octet(s) modifié(s) :`, noReply: 'Pas de réponse du synthé (fermez SynthTribe / autres logiciels MIDI).',
       lastIn: x => 'Reçu : ' + x, lastOut: x => 'Envoyé : ' + x, sysexIn: (k, ok) => (k === 'bulk' ? '32 presets (Prog Bulk SysEx)' : 'preset (SysEx)') + (ok ? '' : ' — checksum faux')
@@ -49,6 +50,7 @@
       waves: 'Waveforms (bytes 0-3, verified)', wave: 'Wave', raw: 'Preset bytes (hex, 0-63)',
       rawHint: 'Bytes 0-3: waveforms; 55-63: name; the others are not decoded yet.',
       diag: 'Diagnostic: which byte changes?', diagHint: 'Turn a knob on the synth (or send a CC), then click "Re-read active preset": the bytes that changed since the previous read are shown. This is how the preset will be decoded.',
+      calTitle: 'CC calibration', calHint: 'Sends each CC at several values, re-reads the active preset after each and records which bytes (#) change. It alters the synth\'s active preset (nothing is saved: the final Program Change reloads it). Use a throwaway preset.', btnCal: 'Calibrate all CCs', btnProbe: 'Probe this CC', calRun: (i, n, cc, nm) => `CC ${cc} (${nm}) — ${i}/${n}`, calDone: 'Calibration finished.', calNone: 'no byte',
       btnActive: 'Re-read active preset', btnSendPC: 'Send the Program Change', diffNone: 'No byte changed since the previous read.',
       diffTitle: n => `${n} byte(s) changed:`, noReply: 'No reply from the synth (close SynthTribe / other MIDI software).',
       lastIn: x => 'Received: ' + x, lastOut: x => 'Sent: ' + x, sysexIn: (k, ok) => (k === 'bulk' ? '32 presets (Prog Bulk SysEx)' : 'preset (SysEx)') + (ok ? '' : ' — bad checksum')
