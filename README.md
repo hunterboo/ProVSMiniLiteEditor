@@ -28,7 +28,7 @@ Formes d'onde des LFO (Triangle, Square, Sawtooth, Ramp, S&H) et moteur d'effet 
 - **Enveloppes** : les deux enveloppes avaient été inversées lors des mesures (filtre = #14-17, ampli = #18-21) ; corrigé au chargement. **Amp S (CC 83) = #20** à mesurer.
 - **Fine D (CC 114)** : un octet parasite (#50 = LFO1 amount) est apparu pendant la mesure ; garder #10. **FX rate (CC 92)** : #54 parasite (= FX depth) ; garder #53.
 - **« Coarse A à D » (CC 115 à 118)** : mesure invalide (c'étaient les formes d'onde, octets #0 à #3). Aucun réglage de coarse propre à chaque oscillateur trouvé : les octets #4/#6/#8/#10 (0-24 demi-tons) sont la fréquence d'oscillateur, #5/#7/#9/#11 (0-24 aussi) le réglage fin à mesurer.
-- **CC 56 (LFO1 destination)**, **CC 1 (modulation)** et **CC 5 (portamento)** : options / octet à mesurer.
+- **Retirés de l'éditeur** : CC 56 (destination LFO1) et CC 1 (modulation) n'existent pas en réglage du synthé ; CC 5 (portamento) n'est pas enregistré dans le preset (aucun octet ne change). Le device pourra les envoyer mais pas les initialiser.
 - **Échelle des CC** (convention du device Max existant) : CC 0-127 ↔ affichage 0-99 ; fréquence d'oscillateur : CC 0-127 ↔ 0-24 demi-tons. À vérifier à l'oreille.
 - **Fine A à D (CC 111-114)** : octets probables #5, #7, #9, #11 (0-24 ?), à mesurer. Les anciennes mesures « Fine » (octets #4/#6/#8/#10) sont migrées vers Freq A à D = CC 115-118 (à vérifier).
 

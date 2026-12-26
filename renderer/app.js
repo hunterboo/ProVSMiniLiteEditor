@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '0.6.1';
+const APP_VERSION = '0.7.0';
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const { PVS } = window;
@@ -25,6 +25,8 @@ function loadStoreJson(text) {
   const ENV_CC = { 14: 85, 15: 86, 16: 87, 17: 88, 18: 81, 19: 82, 20: 83, 21: 84 }, ENV_NAME = { 85: 'Filt A', 86: 'Filt D', 87: 'Filt S', 88: 'Filt R', 81: 'Amp A', 82: 'Amp D', 83: 'Amp S', 84: 'Amp R' }, moved = {};
   for (const [k, c] of Object.entries(store.calib)) if (+k >= 81 && +k <= 88 && !c.choice && c.bytes.length === 1 && ENV_CC[c.bytes[0]]) { const n = ENV_CC[c.bytes[0]]; moved[n] = Object.assign({}, c, { cc: n, name: ENV_NAME[n] }); delete store.calib[k]; }
   Object.assign(store.calib, moved);
+  // parametres sans octet dans le preset (portamento CC 5...) : mesure sans effet, ecartee
+  for (const [k, c] of Object.entries(store.calib)) if (!c.choice && !c.bytes.length) delete store.calib[k];
   // octet parasite (potard touche par megarde) : un octet deja attribue a un autre parametre est retire des mesures a plusieurs octets
   const owned = new Set(); Object.values(store.calib).forEach(c => { if (!c.choice && c.bytes.length === 1) owned.add(c.bytes[0]); });
   for (const c of Object.values(store.calib)) if (!c.choice && c.bytes.length > 1) { const keep = c.bytes.filter(i => !owned.has(i)); if (keep.length >= 1 && keep.length < c.bytes.length) { c.bytes = keep; c.pts.forEach(p => { p.d = Object.fromEntries(keep.map(i => [i, p.d[i]])); }); } }
@@ -128,7 +130,7 @@ let lastChanged = new Set(), lastBytes = null;
 
 // ---------------------------------------------------------------- calibration manuelle (la lecture « preset actif » ne renvoie que le preset ENREGISTRE)
 // Table CC du Pro VS Mini (midi.guide) : [cc, nom, valeur max]. Ondes A-D (octets 0-3) deja connues : non incluses.
-const CC_LIST = [[1, 'Modulation', 127], [5, 'Portamento', 127], [28, 'LFO2 amount', 99], [47, 'Filt env amt', 127], [56, 'LFO1 dest', 127],
+const CC_LIST = [[28, 'LFO2 amount', 99], [47, 'Filt env amt', 127],
   [70, 'LFO1 amount', 99], [71, 'Filt reso', 99], [72, 'LFO1 rate', 99], [73, 'LFO2 rate', 99], [74, 'Filt cutoff', 99],
   [81, 'Amp A', 99], [82, 'Amp D', 99], [83, 'Amp S', 99], [84, 'Amp R', 99], [85, 'Filt A', 99], [86, 'Filt D', 99], [87, 'Filt S', 99], [88, 'Filt R', 99],
   [91, 'FX depth', 99], [92, 'FX rate', 99], [111, 'Fine A', 99, 1], [112, 'Fine B', 99, 1], [113, 'Fine C', 99, 1], [114, 'Fine D', 99, 1], [115, 'Freq A (demi-tons)', 24, 1], [116, 'Freq B (demi-tons)', 24, 1], [117, 'Freq C (demi-tons)', 24, 1], [118, 'Freq D (demi-tons)', 24, 1]];
