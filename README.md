@@ -34,3 +34,15 @@ Formes d'onde des LFO (Triangle, Square, Sawtooth, Ramp, S&H) et moteur d'effet 
 
 ## Développement
 `npm install && npm start` · `node tools/selftest.js [fichier.syx]` · `python3 tools/test_ui.py` (Playwright) · build Windows : `python3 build_win.py`.
+
+## Device Max for Live (`max-device/Pro_VS_Mini_Controller_1.1.amxd`)
+
+Le device de départ (`Pro_VS_Mini_Controller_1.0.amxd`) est conservé tel quel (mise en page, Send All, canal MIDI) ; la version 1.1 ajoute :
+
+- **Initialisation sur Program Change** : le device lit `ProVSPresets.json` (écrit par l'éditeur : `%APPDATA%\ProVS Mini Editor Lite\` sous Windows) et met les contrôles à jour avec `set` — aucun CC n'est renvoyé au synthé. PC 0 = preset 1. Contrôles initialisés : ondes A à D (menu + potard), Coarse A à D, Cutoff, Reso, enveloppes de filtre et d'ampli, Filter Env Amount, LFO 1 / LFO 2 (forme, rate, amount), FX Rate et FX Amount.
+- **Non initialisés** (non lisibles dans le preset) : Fine A à D (octet non mesuré), effet choisi, Modulation, Portamento. Ils restent envoyés normalement.
+- **Corrections d'échelle** : Filter Env Amount, FX Amount et FX Rate affichent 0-99 mais envoyaient la valeur brute (maximum 99 au lieu de 127) ; ils passent maintenant par le sous-patch `99to127` comme les autres. LFO 2 Amount : plage 0-99.
+- **LFO 1 / LFO 2 Wave** : 5 formes (Tri, Sqr, Saw, Rmp, S&H). Les CC 54 / 55 envoient le milieu de 5 plages égales de 0-127 — **à vérifier** (envoyer la forme, enregistrer le preset, relire dans l'éditeur).
+- **FX Engine** : menu à 7 effets sur le CC 110 (firmware 3.0.0). **À vérifier à l'oreille.**
+
+Régénération : `node tools/build_device.js <Pro_VS_Mini_Controller_1.0.amxd> 1.1` ; test : `node tools/test_max_device.js ProVSPresets.json`.
