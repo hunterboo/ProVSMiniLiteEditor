@@ -1,13 +1,14 @@
 'use strict';
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.6.0';
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const { PVS } = window;
 
 // ---------------------------------------------------------------- donnees
 // store.presets[n] (n = 1..32 = Program Change n-1) = { name, b:[64 octets] }
-const CHOICE_CC = [9, 54, 55];
+const CHOICE_CC = [9, 54, 55, 110];
 const store = { presets: {}, imported: null, calib: {} };
+const FREQ_BYTE = { 111: [115, 4], 112: [116, 6], 113: [117, 8], 114: [118, 10] };
 let sel = 1, filter = '', midi = { inp: null, out: null }, pending = null, reading = false, lastRead = null, diffText = '';
 const chan = () => +$('#midiCh').value - 1;
 const count = () => Object.keys(store.presets).length;
@@ -17,8 +18,11 @@ function storeJson() {
   return JSON.stringify({ version: 1, device: 'Behringer Pro VS Mini', imported: store.imported, count: count(), calib: store.calib, presets }, null, 1);
 }
 function loadStoreJson(text) {
-  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null; store.calib = {}; for (const [k, v] of Object.entries(j.calib || {})) if (v && v.manual && (v.choice || !CHOICE_CC.includes(+k)) && ![115, 116, 117, 118].includes(+k)) store.calib[k] = v;
+  const j = JSON.parse(text); store.presets = {}; store.imported = j.imported || null; store.calib = {}; for (const [k, v] of Object.entries(j.calib || {})) { if (v && v.manual && FREQ_BYTE[k] && v.bytes.includes(FREQ_BYTE[k][1])) { const [cc2, by] = FREQ_BYTE[k]; store.calib[cc2] = { cc: cc2, name: 'Freq ' + 'ABCD'[cc2 - 115] + ' (demi-tons)', max: 24, manual: true, bytes: [by], pts: v.pts.map(p => ({ v: p.v === 99 ? 24 : p.v, d: { [by]: p.d[by] } })) }; }
+    else if (v && v.manual && !FREQ_BYTE[k] && (v.choice || !CHOICE_CC.includes(+k)) && ![115, 116, 117, 118].includes(+k)) store.calib[k] = v; }
   for (const [n, p] of Object.entries(j.presets || {})) if (Array.isArray(p.b) && p.b.length === PVS.PRESET_LEN) store.presets[n] = { name: p.name, b: p.b.slice() };
+  // mesure incoherente (valeurs a l'envers : l'octet baisse quand le potard monte) : ecartee, a refaire
+  for (const [k, c] of Object.entries(store.calib)) if (!c.choice && c.pts.length >= 2 && c.bytes.length === 1 && c.pts[c.pts.length - 1].d[c.bytes[0]] < c.pts[0].d[c.bytes[0]]) delete store.calib[k];
   return count();
 }
 async function persist() {
@@ -120,7 +124,7 @@ let lastChanged = new Set(), lastBytes = null;
 const CC_LIST = [[1, 'Modulation', 127], [5, 'Portamento', 127], [28, 'LFO2 amount', 99], [47, 'Filt env amt', 127], [56, 'LFO1 dest', 127],
   [70, 'LFO1 amount', 99], [71, 'Filt reso', 99], [72, 'LFO1 rate', 99], [73, 'LFO2 rate', 99], [74, 'Filt cutoff', 99],
   [81, 'Amp A', 99], [82, 'Amp D', 99], [83, 'Amp S', 99], [84, 'Amp R', 99], [85, 'Filt A', 99], [86, 'Filt D', 99], [87, 'Filt S', 99], [88, 'Filt R', 99],
-  [91, 'FX depth', 99], [92, 'FX rate', 99], [111, 'Freq A (demi-tons)', 99], [112, 'Freq B (demi-tons)', 99], [113, 'Freq C (demi-tons)', 99], [114, 'Freq D (demi-tons)', 99]];
+  [91, 'FX depth', 99], [92, 'FX rate', 99], [111, 'Fine A', 99, 1], [112, 'Fine B', 99, 1], [113, 'Fine C', 99, 1], [114, 'Fine D', 99, 1], [115, 'Freq A (demi-tons)', 24, 1], [116, 'Freq B (demi-tons)', 24, 1], [117, 'Freq C (demi-tons)', 24, 1], [118, 'Freq D (demi-tons)', 24, 1]];
 async function readBytes() { const w = waitProg(900); sendRequest(); const r = await w; return r && r.ok ? r.presets[0].b.slice() : null; }
 let wiz = { cc: 74, reads: {}, msg: '' };
 async function wizRead(kind) {
@@ -141,7 +145,7 @@ function wizFinish() {
 // ---------------------------------------------------------------- calibration par lot : plusieurs parametres 0-99 regles a des valeurs DIFFERENTES, une seule sauvegarde + lecture
 // Deux lots de valeurs (A puis B) : un octet est attribue a un parametre s'il vaut A(p) dans la lecture A ET B(p) dans la lecture B.
 const BATCH_SIZE = 8, VALS_A = [11, 22, 33, 44, 55, 66, 77, 88], VALS_B = [91, 82, 73, 64, 57, 46, 35, 24];
-const lotParams = () => CC_LIST.filter(d => d[2] === 99 && !store.calib[d[0]]);
+const lotParams = () => CC_LIST.filter(d => d[2] === 99 && !d[3] && !store.calib[d[0]]);
 const lotCount = () => Math.max(1, Math.ceil(lotParams().length / BATCH_SIZE));
 let lot = { n: 0, A: null, B: null, msg: '', failed: [] };
 const lotCur = () => lotParams().slice(lot.n * BATCH_SIZE, lot.n * BATCH_SIZE + BATCH_SIZE);
@@ -165,7 +169,7 @@ window.__lot = () => ({ ps: lotCur().map(d => d[0]), A: VALS_A, B: VALS_B });
 
 // ---------------------------------------------------------------- parametres a choix (formes d'onde LFO, effet) : une lecture par option, masque de bits par octet
 const LFO_WAVES = ['Triangle', 'Square', 'Sawtooth', 'Ramp', 'S&H'];
-const CHOICES = [[54, 'LFO1 wave', LFO_WAVES], [55, 'LFO2 wave', LFO_WAVES], [9, 'FX engine', ['Chorus', 'Ensemble', 'Reverb', 'Flanger', 'Phaser', 'TapeEcho', 'Drive']]];
+const CHOICES = [[54, 'LFO1 wave', LFO_WAVES], [55, 'LFO2 wave', LFO_WAVES], [110, 'FX engine', ['Chorus', 'Ensemble', 'Reverb', 'Flanger', 'Phaser', 'TapeEcho', 'Drive']]];
 let opt = { cc: 54, reads: {}, msg: '' };
 async function optRead(label) {
   const M = I18N.M(); if (!midi.out || !midi.inp) { opt.msg = M.readNoOut; render(); return; }

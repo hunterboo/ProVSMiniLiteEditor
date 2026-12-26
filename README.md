@@ -22,14 +22,15 @@ Vérifié sur le synthé : il applique les CC reçus, mais la demande « preset 
 Pour les paramètres 0-99, l'éditeur propose des lots de 8 : régler tous les paramètres du lot sur les valeurs « Lot A », **enregistrer une fois**, lire ; recommencer avec « Lot B ». Un octet est attribué à un paramètre s'il vaut la valeur A dans la lecture A **et** la valeur B dans la lecture B. Résultats mesurés jusqu'ici : cutoff #12, résonance #13, enveloppe d'ampli #14-17, enveloppe de filtre Attack #18, quantité d'enveloppe de filtre #22 (0-99), LFO1 rate #49, LFO2 rate #51, LFO2 amount #52.
 
 ### Paramètres à choix (v0.5.0)
-Formes d'onde des LFO (Triangle, Square, Sawtooth, Ramp, S&H) et moteur d'effet (Chorus, Ensemble, Reverb, Flanger, Phaser, TapeEcho, Drive, dans l'ordre du potard) : une lecture par option ; l'éditeur calcule les octets et les **bits (masque)** qui changent. Mesure en cours : ces trois paramètres partagent l'octet #48 (champ de bits). Les mesures min/max faites avant sont ignorées pour ces paramètres.
+Formes d'onde des LFO (Triangle, Square, Sawtooth, Ramp, S&H) et moteur d'effet (Chorus, Ensemble, Reverb, Flanger, Phaser, TapeEcho, Drive, dans l'ordre du potard) : une lecture par option ; l'éditeur calcule les octets et les **bits (masque)** qui changent. Mesure en cours : ces trois paramètres partagent l'octet #48 (champ de bits). Addendum firmware 3.0.0 (manuel Behringer) : **CC 110** choisit l'un des 7 effets (0-18 chorus, 19-36 ensemble, 37-54 reverb, 55-73 flanger, 74-91 phaser, 92-109 tape echo, 110-127 drive) ; CC 9 = les 3 effets d'origine (0-41 / 42-83 / 84-127) ; CC 92 = 1er potard d'effet (rate, time, speed ou tone), CC 91 = 2e potard (depth, echo level ou drive), 0-127. Les valeurs reçues par MIDI n'ouvrent pas de pop-up sur l'écran. Le firmware 3.0.0 ajoute aussi un mode FM (mode et profondeur 0-31 enregistrés avec le preset), sans CC documenté. Les mesures min/max faites avant sont ignorées pour ces paramètres.
 
 ### Mesures à vérifier / refaire (liste de tests pour l'éditeur final)
 - **Filt S (CC 87)** : mesure faussée (même octet #21 que Filt R, valeurs inversées). Octet attendu : **#20**. À refaire seul, sans toucher à Filt R.
 - **Fine D (CC 114)** : un octet parasite (#50 = LFO1 amount) est apparu pendant la mesure ; garder #10. **FX rate (CC 92)** : #54 parasite (= FX depth) ; garder #53.
 - **« Coarse A à D » (CC 115 à 118)** : mesure invalide (c'étaient les formes d'onde, octets #0 à #3). Aucun réglage de coarse propre à chaque oscillateur trouvé : les octets #4/#6/#8/#10 (0-24 demi-tons) sont la fréquence d'oscillateur, #5/#7/#9/#11 (0-24 aussi) le réglage fin à mesurer.
 - **CC 56 (LFO1 destination)**, **CC 1 (modulation)** et **CC 5 (portamento)** : options / octet à mesurer.
-- **Firmware** : la table midi.guide ne décrit pas les effets du firmware 3.0.0 (Flanger, Phaser, TapeEcho, Drive) ; la correspondance valeur du CC 9 → effet reste à établir.
+- **Échelle des CC** (convention du device Max existant) : CC 0-127 ↔ affichage 0-99 ; fréquence d'oscillateur : CC 0-127 ↔ 0-24 demi-tons. À vérifier à l'oreille.
+- **Fine A à D (CC 111-114)** : octets probables #5, #7, #9, #11 (0-24 ?), à mesurer. Les anciennes mesures « Fine » (octets #4/#6/#8/#10) sont migrées vers Freq A à D = CC 115-118 (à vérifier).
 
 ## Développement
 `npm install && npm start` · `node tools/selftest.js [fichier.syx]` · `python3 tools/test_ui.py` (Playwright) · build Windows : `python3 build_win.py`.
