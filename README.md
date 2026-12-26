@@ -18,5 +18,8 @@ Les données sont stockées dans `%APPDATA%/ProVS Mini Editor Lite/ProVSPresets.
 ## Calibration manuelle des CC (v0.3.0)
 Vérifié sur le synthé : il applique les CC reçus, mais la demande « preset actif » ne renvoie que le preset **enregistré** (ni un CC ni un potard ne modifient cette lecture). Le panneau « Calibration manuelle » guide donc, paramètre par paramètre : régler le potard sur le synthé, **enregistrer** le preset (Write), cliquer « Lire » (minimum, maximum, milieu facultatif). L'éditeur compare les lectures, note l'octet (#) qui change et ses valeurs, et l'enregistre dans `ProVSPresets.json` (clé `calib`). Utiliser un preset sans importance.
 
+### Calibration par lot (v0.4.0)
+Pour les paramètres 0-99, l'éditeur propose des lots de 8 : régler tous les paramètres du lot sur les valeurs « Lot A », **enregistrer une fois**, lire ; recommencer avec « Lot B ». Un octet est attribué à un paramètre s'il vaut la valeur A dans la lecture A **et** la valeur B dans la lecture B. Résultats mesurés jusqu'ici : cutoff #12, résonance #13, enveloppe d'ampli #14-17, enveloppe de filtre Attack #18, quantité d'enveloppe de filtre #22 (0-99), LFO1 rate #49, LFO2 rate #51, LFO2 amount #52.
+
 ## Développement
 `npm install && npm start` · `node tools/selftest.js [fichier.syx]` · `python3 tools/test_ui.py` (Playwright) · build Windows : `python3 build_win.py`.

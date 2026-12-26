@@ -5,8 +5,8 @@ root = pathlib.Path(__file__).resolve().parent.parent
 INIT = """
 const HEAD=[0xF0,0,0x20,0x32,0,1,0x33];
 const cs=d=>{let s=0;for(const x of d)s+=x;return (128-s%128)%128};
-window.__ccb={}; window.__pc=0; window.__tweak=0; window.__out=[]; window.__store=null;
-const body=n=>{const b=new Array(64).fill(0);b[0]=n;b[1]=n+1;b[2]=n+2;b[3]=127-n;b[10]=window.__tweak;const q=window.__ccb;if(q[71]!==undefined)b[20]=q[71];if(q[9]!==undefined)b[30]=q[9]>=85?2:(q[9]>=43?1:0);const nm=('PRESET '+n).padEnd(9).slice(0,9);for(let i=0;i<9;i++)b[55+i]=nm.charCodeAt(i);return b};
+window.__ccb={}; window.__over={}; window.__pc=0; window.__tweak=0; window.__out=[]; window.__store=null;
+const body=n=>{const b=new Array(64).fill(0);b[0]=n;b[1]=n+1;b[2]=n+2;b[3]=127-n;b[10]=window.__tweak;const q=window.__ccb;for(const k in window.__over)b[+k]=window.__over[k];if(q[71]!==undefined)b[20]=q[71];if(q[9]!==undefined)b[30]=q[9]>=85?2:(q[9]>=43?1:0);const nm=('PRESET '+n).padEnd(9).slice(0,9);for(let i=0;i<9;i++)b[55+i]=nm.charCodeAt(i);return b};
 window.__body=body; window.__cs=cs;
 const inp={id:'i',name:'Pro VS Mini',onmidimessage:null}; window.__inp=inp;
 const out={id:'o',name:'Pro VS Mini',send:d=>{d=Array.from(d);window.__out.push(d);
@@ -42,8 +42,15 @@ with sync_playwright() as p:
     pg.select_option('div.sec.wide select', '74'); pg.evaluate('window.__tweak=0'); pg.click('text=au minimum'); pg.wait_for_timeout(300)
     pg.evaluate('window.__tweak=50'); pg.click('text=au milieu'); pg.wait_for_timeout(300)
     pg.evaluate('window.__tweak=99'); pg.click('text=au maximum'); pg.wait_for_timeout(300)
-    tx = pg.inner_text('table.cal'); chk('calibration manuelle : octet #10, 0->0 50->50 99->99', '#10' in tx and '0\u21920' in tx and '50\u219250' in tx and '99\u219299' in tx); pg.wait_for_timeout(900)
+    tx = pg.inner_text('table.cal >> nth=-1'); chk('calibration manuelle : octet #10, 0->0 50->50 99->99', '#10' in tx and '0\u21920' in tx and '50\u219250' in tx and '99\u219299' in tx); pg.wait_for_timeout(900)
     chk('calibration persistee (JSON)', '"manual": true' in pg.evaluate('window.__store') and '"74"' in pg.evaluate('window.__store'))
+    # calibration par lot : 8 parametres simules aux octets 60.. (A puis B)
+    lot = pg.evaluate('window.__lot()'); chk('lot : 8 parametres proposes', len(lot['ps']) == 8)
+    pg.evaluate('([A])=>{const o={};A.forEach((v,i)=>o[40+i]=v);window.__over=o}', [lot['A']]); pg.click('#lotA'); pg.wait_for_timeout(300)
+    pg.evaluate('([B])=>{const o={};B.forEach((v,i)=>o[40+i]=v);window.__over=o}', [lot['B']]); pg.click('#lotB'); pg.wait_for_timeout(300)
+    tx = pg.inner_text('#panel')
+    chk('lot : octets #40..#47 attribues', all(('#' + str(40 + i)) in tx for i in range(8)))
+    pg.wait_for_timeout(900); chk('lot persiste (batch)', '"batch": true' in pg.evaluate('window.__store'))
     # reception d'un bulk 0x12
     pg.evaluate("""()=>{const d=[];for(let i=0;i<32;i++){const b=window.__body(i);b[55]=0x5A;d.push(...b)}
       window.__inp.onmidimessage({data:new Uint8Array([0xF0,0,0x20,0x32,0,1,0x33,0x12,...d,window.__cs(d),0xF7])})}""")

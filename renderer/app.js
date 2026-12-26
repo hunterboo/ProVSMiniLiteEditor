@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const { PVS } = window;
@@ -136,6 +136,31 @@ function wizFinish() {
   persistSoon();
 }
 
+
+// ---------------------------------------------------------------- calibration par lot : plusieurs parametres 0-99 regles a des valeurs DIFFERENTES, une seule sauvegarde + lecture
+// Deux lots de valeurs (A puis B) : un octet est attribue a un parametre s'il vaut A(p) dans la lecture A ET B(p) dans la lecture B.
+const BATCH_SIZE = 8, VALS_A = [11, 22, 33, 44, 55, 66, 77, 88], VALS_B = [91, 82, 73, 64, 57, 46, 35, 24];
+const lotParams = () => CC_LIST.filter(d => d[2] === 99 && !store.calib[d[0]]);
+const lotCount = () => Math.max(1, Math.ceil(lotParams().length / BATCH_SIZE));
+let lot = { n: 0, A: null, B: null, msg: '', failed: [] };
+const lotCur = () => lotParams().slice(lot.n * BATCH_SIZE, lot.n * BATCH_SIZE + BATCH_SIZE);
+async function lotRead(k) {
+  const M = I18N.M(); if (!midi.out || !midi.inp) { lot.msg = M.readNoOut; render(); return; }
+  const b = await readBytes(); if (!b) { lot.msg = M.noReply; render(); return; }
+  lot[k] = b; lot.msg = ''; lotSolve(); render();
+}
+function lotSolve() {
+  if (!lot.A || !lot.B) return; const ps = lotCur(), used = new Set(); lot.failed = [];
+  Object.values(store.calib).forEach(c => c.bytes.forEach(i => used.add(i)));
+  ps.forEach((d, i) => {
+    const cand = []; for (let b = 4; b < PVS.NAME_AT; b++) if (!used.has(b) && lot.A[b] === VALS_A[i] && lot.B[b] === VALS_B[i]) cand.push(b);
+    if (cand.length === 1) { store.calib[d[0]] = { cc: d[0], name: d[1], max: d[2], manual: true, batch: true, bytes: cand, pts: [{ v: VALS_A[i], d: { [cand[0]]: VALS_A[i] } }, { v: VALS_B[i], d: { [cand[0]]: VALS_B[i] } }] }; used.add(cand[0]); }
+    else lot.failed.push(d[0] + ' ' + d[1] + (cand.length ? ' (' + cand.map(x => '#' + x).join(' ') + ')' : ''));
+  });
+  persistSoon(); lot.A = lot.B = null; lot.n = 0;
+}
+window.__lot = () => ({ ps: lotCur().map(d => d[0]), A: VALS_A, B: VALS_B });
+
 // ---------------------------------------------------------------- fichier .syx
 async function importFile(file) {
   const M = I18N.M(), bytes = new Uint8Array(await file.arrayBuffer()), msgs = PVS.split(bytes).map(PVS.parse).filter(Boolean);
@@ -166,6 +191,18 @@ function render() {
   const b = el('button', 'blue', M.btnActive); b.id = 'btnActive'; b.disabled = !midi.out || !midi.inp; b.onclick = readActive; dg.appendChild(b);
   if (lastBytes) { const g = el('div', 'hexgrid'); lastBytes.forEach((v, i) => { const s = el('span', lastChanged.has(i) ? 'chg' : '', PVS.hex(v)); s.title = '#' + i; g.appendChild(s); }); dg.appendChild(g); }
   if (diffText) dg.appendChild(el('div', 'diff', diffText)); panel.appendChild(dg);
+  const lp = lotCur(), ls = el('div', 'sec wide'); ls.appendChild(el('h3', '', M.lotTitle)); ls.appendChild(el('div', 'hint', M.lotHint));
+  if (!lp.length) ls.appendChild(el('div', 'hint', M.lotNone));
+  else {
+    if (lotCount() > 1) ls.appendChild(el('div', 'hint', M.lotOf(1, lotCount())));
+    const tl = el('table', 'cal'); const h = el('tr'); ['CC', '', M.lotA, M.lotB].forEach(x => h.appendChild(el('td', '', x))); tl.appendChild(h);
+    lp.forEach((d, i) => { const tr = el('tr'); tr.appendChild(el('td', '', 'CC ' + d[0])); tr.appendChild(el('td', '', d[1])); tr.appendChild(el('td', 'mono', String(VALS_A[i]))); tr.appendChild(el('td', 'mono', String(VALS_B[i]))); tl.appendChild(tr); });
+    ls.appendChild(tl);
+    [['A', M.lotReadA], ['B', M.lotReadB]].forEach(([k, t]) => { const b = el('button', 'blue', (lot[k] ? '\u2713 ' : '') + t); b.id = 'lot' + k; b.disabled = !(midi.out && midi.inp); b.onclick = () => lotRead(k); ls.appendChild(b); });
+  }
+  if (lot.msg) ls.appendChild(el('div', 'hint', lot.msg));
+  if (lot.failed.length) ls.appendChild(el('div', 'hint', M.lotFail(lot.failed.join(' ; '))));
+  panel.appendChild(ls);
   const cs = el('div', 'sec wide'); cs.appendChild(el('h3', '', M.calTitle)); cs.appendChild(el('div', 'hint', M.calHint));
   const sl = el('select'); CC_LIST.forEach(d => sl.append(new Option('CC ' + d[0] + ' - ' + d[1] + (store.calib[d[0]] ? '  \u2713' : ''), d[0]))); sl.value = wiz.cc;
   sl.onchange = () => { wiz = { cc: +sl.value, reads: {}, msg: '' }; render(); }; cs.appendChild(sl);
