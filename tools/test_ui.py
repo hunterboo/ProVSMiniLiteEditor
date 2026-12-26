@@ -42,7 +42,7 @@ with sync_playwright() as p:
     pg.select_option('div.sec.wide select', '74'); pg.evaluate('window.__tweak=0'); pg.click('text=au minimum'); pg.wait_for_timeout(300)
     pg.evaluate('window.__tweak=50'); pg.click('text=au milieu'); pg.wait_for_timeout(300)
     pg.evaluate('window.__tweak=99'); pg.click('text=au maximum'); pg.wait_for_timeout(300)
-    tx = pg.inner_text('table.cal'); chk('calibration manuelle : octet #10, 0/50/99', '#10' in tx and '0\u219200' in tx.replace('\u2192', '\u2192') or ('#10' in tx and '99' in tx))
+    tx = pg.inner_text('table.cal'); chk('calibration manuelle : octet #10, 0->0 50->50 99->99', '#10' in tx and '0\u21920' in tx and '50\u219250' in tx and '99\u219299' in tx); pg.wait_for_timeout(900)
     chk('calibration persistee (JSON)', '"manual": true' in pg.evaluate('window.__store') and '"74"' in pg.evaluate('window.__store'))
     # reception d'un bulk 0x12
     pg.evaluate("""()=>{const d=[];for(let i=0;i<32;i++){const b=window.__body(i);b[55]=0x5A;d.push(...b)}
